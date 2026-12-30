@@ -1,14 +1,13 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Content.Server.GameTicking;
-using Content.Server.Station.Components;
-using Content.Server.Station.Events;
 using Content.Shared.CCVar;
-using Content.Shared.FixedPoint;
 using Content.Shared.GameTicking;
 using Content.Shared.Preferences;
 using Content.Shared.Roles;
 using Content.Shared.Station.Components;
+using Content.Shared.Station.Events;
+using Content.Shared.Station.Systems;
 using JetBrains.Annotations;
 using Robust.Server.Player;
 using Robust.Shared.Configuration;
@@ -19,16 +18,14 @@ using Robust.Shared.Random;
 
 namespace Content.Server.Station.Systems;
 
-/// <summary>
-/// Manages job slots for stations.
-/// </summary>
+/// <inheritdoc/>
 [PublicAPI]
-public sealed partial class StationJobsSystem : EntitySystem
+public sealed partial class ServerStationJobsSystem : StationJobsSystem
 {
     [Dependency] private IConfigurationManager _configurationManager = default!;
     [Dependency] private IPlayerManager _player = default!;
     [Dependency] private IRobustRandom _random = default!;
-    [Dependency] private GameTicker _gameTicker = default!;
+    [Dependency] private ServerGameTicker _gameTicker = default!;
 
     /// <inheritdoc/>
     public override void Initialize()
@@ -91,7 +88,7 @@ public sealed partial class StationJobsSystem : EntitySystem
 
     #region Public API
 
-    /// <inheritdoc cref="TryAssignJob(Robust.Shared.GameObjects.EntityUid,string,NetUserId,Content.Server.Station.Components.StationJobsComponent?)"/>
+    /// <inheritdoc cref="TryAssignJob(Robust.Shared.GameObjects.EntityUid,string,NetUserId,Shared.Station.Components.StationJobsComponent?)"/>
     /// <param name="station">Station to assign a job on.</param>
     /// <param name="job">Job to assign.</param>
     /// <param name="netUserId">The net user ID of the player we're assigning this job to.</param>
@@ -123,15 +120,14 @@ public sealed partial class StationJobsSystem : EntitySystem
         return true;
     }
 
-    /// <inheritdoc cref="TryAdjustJobSlot(Robust.Shared.GameObjects.EntityUid,string,int,bool,bool,Content.Server.Station.Components.StationJobsComponent?)"/>
+    /// <inheritdoc cref="TryAdjustJobSlot(Robust.Shared.GameObjects.EntityUid,string,int,bool,bool,StationJobsComponent?)"/>
     /// <param name="station">Station to adjust the job slot on.</param>
     /// <param name="job">Job to adjust.</param>
     /// <param name="amount">Amount to adjust by.</param>
     /// <param name="createSlot">Whether or not it should create the slot if it doesn't exist.</param>
     /// <param name="clamp">Whether or not to clamp to zero if you'd remove more jobs than are available.</param>
     /// <param name="stationJobs">Resolve pattern, station jobs component of the station.</param>
-    public bool TryAdjustJobSlot(EntityUid station, JobPrototype job, int amount, bool createSlot = false, bool clamp = false,
-        StationJobsComponent? stationJobs = null)
+    public bool TryAdjustJobSlot(EntityUid station, JobPrototype job, int amount, bool createSlot = false, bool clamp = false, StationJobsComponent? stationJobs = null)
     {
         return TryAdjustJobSlot(station, job.ID, amount, createSlot, clamp, stationJobs);
     }
@@ -219,15 +215,14 @@ public sealed partial class StationJobsSystem : EntitySystem
         return jobsComponent.PlayerJobs.Remove(userId);
     }
 
-    /// <inheritdoc cref="TrySetJobSlot(Robust.Shared.GameObjects.EntityUid,string,int,bool,Content.Server.Station.Components.StationJobsComponent?)"/>
+    /// <inheritdoc cref="TrySetJobSlot(Robust.Shared.GameObjects.EntityUid,string,int,bool,StationJobsComponent?)"/>
     /// <param name="station">Station to adjust the job slot on.</param>
     /// <param name="jobPrototype">Job prototype to adjust.</param>
     /// <param name="amount">Amount to set to.</param>
     /// <param name="createSlot">Whether or not it should create the slot if it doesn't exist.</param>
     /// <param name="stationJobs">Resolve pattern, station jobs component of the station.</param>
     /// <returns></returns>
-    public bool TrySetJobSlot(EntityUid station, JobPrototype jobPrototype, int amount, bool createSlot = false,
-        StationJobsComponent? stationJobs = null)
+    public bool TrySetJobSlot(EntityUid station, JobPrototype jobPrototype, int amount, bool createSlot = false, StationJobsComponent? stationJobs = null)
     {
         return TrySetJobSlot(station, jobPrototype.ID, amount, createSlot, stationJobs);
     }
@@ -273,7 +268,7 @@ public sealed partial class StationJobsSystem : EntitySystem
         }
     }
 
-    /// <inheritdoc cref="MakeJobUnlimited(Robust.Shared.GameObjects.EntityUid,string,Content.Server.Station.Components.StationJobsComponent?)"/>
+    /// <inheritdoc cref="MakeJobUnlimited(EntityUid,string,StationJobsComponent?)"/>
     /// <param name="station">Station to make a job unlimited on.</param>
     /// <param name="job">Job to make unlimited.</param>
     /// <param name="stationJobs">Resolve pattern, station jobs component of the station.</param>
@@ -303,7 +298,7 @@ public sealed partial class StationJobsSystem : EntitySystem
         UpdateJobsAvailable();
     }
 
-    /// <inheritdoc cref="IsJobUnlimited(Robust.Shared.GameObjects.EntityUid,string,Content.Server.Station.Components.StationJobsComponent?)"/>
+    /// <inheritdoc cref="IsJobUnlimited(EntityUid,string,StationJobsComponent?)"/>
     /// <param name="station">Station to check.</param>
     /// <param name="job">Job to check.</param>
     /// <param name="stationJobs">Resolve pattern, station jobs component of the station.</param>
@@ -328,11 +323,7 @@ public sealed partial class StationJobsSystem : EntitySystem
         return stationJobs.JobList.TryGetValue(jobPrototypeId, out var job) && job == null;
     }
 
-    /// <inheritdoc cref="TryGetJobSlot(Robust.Shared.GameObjects.EntityUid,string,out System.Nullable{uint},Content.Server.Station.Components.StationJobsComponent?)"/>
-    /// <param name="station">Station to get slot info from.</param>
-    /// <param name="job">Job to get slot info for.</param>
-    /// <param name="slots">The number of slots remaining. Null if infinite.</param>
-    /// <param name="stationJobs">Resolve pattern, station jobs component of the station.</param>
+    /// <inheritdoc cref="TryGetJobSlot(EntityUid,string,out int?,StationJobsComponent?)"/>
     public bool TryGetJobSlot(EntityUid station, JobPrototype job, out int? slots, StationJobsComponent? stationJobs = null)
     {
         return TryGetJobSlot(station, job.ID, out slots, stationJobs);
@@ -506,7 +497,8 @@ public sealed partial class StationJobsSystem : EntitySystem
             var list = comp.JobList.ToDictionary(x => x.Key, x => x.Value);
             jobs.Add(netStation, list);
             stationNames.Add(netStation, Name(station));
-            jobWeights.Add(netStation, TryComp<StationDataComponent>(station, out var stationData)
+            jobWeights.Add(netStation,
+                TryComp<StationDataComponent>(station, out var stationData)
                 ? stationData.JobWeights
                 : null);
         }
